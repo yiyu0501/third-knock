@@ -31,7 +31,8 @@ const mobile = matchMedia('(pointer: coarse)').matches, clamp = THREE.MathUtils.
 let renderer; try { renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' }); } catch (e) { $('broken').hidden = false; throw e; }
 renderer.domElement.addEventListener('webglcontextlost', () => { $('broken').hidden = false; });
 let ratio = Math.min(devicePixelRatio, mobile ? 1.5 : 2); renderer.setPixelRatio(ratio); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.shadowMap.autoUpdate = false;
-renderer.toneMapping = THREE.ACESFilmicToneMapping; onSet(() => { renderer.toneMappingExposure = 1.3 * SET.bright; document.documentElement.style.setProperty('--ts', SET.text); document.body.classList.toggle('shade', SET.shade); document.body.classList.toggle('calm', SET.calm); }); $('stage').append(renderer.domElement);
+const lens = { on: false, k: 0 }, expose = () => { renderer.toneMappingExposure = 1.3 * SET.bright * (1 + .4 * lens.k); };
+renderer.toneMapping = THREE.ACESFilmicToneMapping; onSet(() => { expose(); document.documentElement.style.setProperty('--ts', SET.text); document.body.classList.toggle('shade', SET.shade); document.body.classList.toggle('calm', SET.calm); }); $('stage').append(renderer.domElement);
 const canvas = renderer.domElement, scene = new THREE.Scene(); scene.background = new THREE.Color(0x050302);
 { // 金屬需要有東西可以反射：用一個極簡的暖色小場景當環境
   const e = new THREE.Scene(), add = (c, i, x, y, z, s) => { const m = new THREE.Mesh(new THREE.SphereGeometry(s, 12, 8), new THREE.MeshBasicMaterial({ color: new THREE.Color(c).multiplyScalar(i) })); m.position.set(x, y, z); e.add(m); };
@@ -60,6 +61,7 @@ const HOME = { floor: 0, yaw: 0 }; let place = HOME;
 function setPlace(p, at) { place = p; route = null; views.base = p.yaw ?? 0; const [x, z, yaw, pitch] = at; goal = null; body.vel.set(0, 0, 0); if (views.walls) body.pos.set(...(p.eye ?? [0, 0, .95])); else body.pos.set(x, 0, z); look.yaw = views.walls ? views.base : yaw; look.pitch = pitch ?? -.15; look.pos.copy(body.pos).setY(eyeY()); }
 const glide = (yaw, pitch, pos, done) => { yaw = look.yaw + wrap(yaw - look.yaw); const a = { yaw: look.yaw, pitch: look.pitch, pos: look.pos.clone() }; gliding = true; tween(620, (t) => { look.yaw = a.yaw + (yaw - a.yaw) * t; look.pitch = a.pitch + (pitch - a.pitch) * t; look.pos.lerpVectors(a.pos, pos, t); if (t === 1) { gliding = false; done?.(); } }); };
 function focus(o, dist = 1, dy = 0) {
+  if (o) setLens(false, true);
   if (o === focused) return; if (o) route = null; const was = focused; focused = o; state.onFocus?.(o, was); focusDist = o ? dist : 1; $('back').hidden = !o; document.body.classList.toggle('close', !!o);
   if (!o) { if (was) { views.base = place.yaw; const w = wrap(look.yaw - place.yaw); glide(place.face ?? place.yaw + (place.turn ? w : clamp(w, -1.75, 1.75)), -.12, body.pos.clone().setY(eyeY())); } return; }
   if (views.walls && o.userData.walls) { views.base = o.userData.yaw ?? place.yaw; return glide(views.base, 0, V(...o.userData.walls)); }        // 三面牆不能低頭，改成換站的位置
@@ -118,8 +120,12 @@ let mode = mobile ? 'pad' : 'mouse', hover = null, aim = null, mouse = null; con
 const probe = (r) => hands.hit(r, true); const btn = () => hands.items.find((o) => o.held === 'btn');
 function sight() { if (!hands.enabled || focused) { aim = null; return; } const w = innerWidth / 2, h = innerHeight / 2, k = Math.min(w, h) * .07; aim = null; for (const [x, y] of [[0, 0], [0, k], [-k, 0], [k, 0], [0, -k], [0, k * 2]]) { aim = probe(views.ray(w + x, h + y)); if (aim && !aim.o.quiet) break; } }
 function hold(o) { if (btn()) hands.up('btn', center()); if (o.where === 'pocket') { o.object.position.copy(center().at(.5, V(0, 0, 0))); } mode = 'pad'; hands.down('btn', center(), o); hands.lift(hands.ptr.get('btn')); ui.pocket(hands.items); $('grab').classList.add('on'); }
-function grab() { if (!hands.enabled) return; mode = 'pad'; const h = btn(); if (h) { hands.up('btn', center()); $('grab').classList.remove('on'); return; } sight(); if (!aim) return; if (aim.point.distanceTo(look.pos) > hands.reach) return approach(aim); const o = aim.o; if (o.quick) return o.onTap(); if (hands.items.includes(o)) hold(o); else o.tap?.({ h: aim, ray: center() }); }
-function inspect() { if (focused) return focus(null); mode = 'pad'; sight(); if (!aim) return; if (aim.point.distanceTo(look.pos) > hands.reach + .6 && !aim.o.look) return approach(aim); const o = aim.o; if (o.look) o.look(); else if (o.flat || o.quick || o.id === 'matches') o.onTap(); }
+function grab() { if (!hands.enabled) return; if (lens.on) { sight(); setLens(false); } mode = 'pad'; const h = btn(); if (h) { hands.up('btn', center()); $('grab').classList.remove('on'); return; } sight(); if (!aim) return; if (aim.point.distanceTo(look.pos) > hands.reach) return approach(aim); const o = aim.o; if (o.quick) return o.onTap(); if (o.flat) return o.onTap(); if (hands.items.includes(o)) hold(o); else o.tap?.({ h: aim, ray: center() }); }
+/** 放大鏡：舉起來，畫面拉近、變亮，只能看，不會碰到東西。鏡片裡點一下，走得到的就湊近看。再按一次放下 */
+const ZOOM = 2.6; function setLens(on, now) { if (views.walls || on === lens.on && !now) return; if (on !== lens.on) audio.sfx.tap(); lens.on = on; $('lens').classList.toggle('on', on); $('lookBtn').classList.toggle('on', on); $('lookBtn').setAttribute('aria-pressed', on); if (now && !on) { lens.k = 0; views.setZoom(1); expose(); } }
+function lensStep(dt) { if (!lens.on && !lens.k) return; if (lens.on && !hands.enabled) setLens(false); lens.k += ((lens.on ? 1 : 0) - lens.k) * (1 - Math.exp(-dt * 11)); if (!lens.on && lens.k < .004) lens.k = 0; views.setZoom(1 + (ZOOM - 1) * lens.k); expose(); }
+function peek(h) { if (!h) return; const o = h.o; if (h.point.distanceTo(look.pos) > hands.reach + .6 && !o.look) return; if (o.look || o.flat) { setLens(false, true); o.look ? o.look() : o.onTap(); } }
+function inspect() { if (focused) return focus(null); if (hands.enabled) setLens(!lens.on); }
 const squat = () => { body.crouch = !body.crouch; $('crouch').classList.toggle('on', body.crouch); };
 for (const [id, name, f, size] of [['grab', 'hand', grab, 132], ['lookBtn', 'look', inspect, 84], ['crouch', 'crouch', squat, 84]]) { const b = $(id); b.append(ringed(name, size, .42, id === 'grab' ? .56 : .5)); b.addEventListener('pointerdown', (e) => { e.preventDefault(); f(); }); b.addEventListener('click', (e) => { if (!e.detail) f(); }); }
 
@@ -152,16 +158,19 @@ function walk(dt) {
 
 // ── 滑鼠與觸控 → 手 ──
 let pending = null; const ptrs = new Map(), overPocket = (e) => { const r = $('pocket').getBoundingClientRect(); return e.clientY > r.top - 26 && e.clientX > r.left - 30 && e.clientX < Math.max(r.right, r.left + 90) + 30; }, rayOf = (e) => views.ray(e.clientX, e.clientY);
-canvas.addEventListener('pointerdown', (e) => { if (!hands.enabled) return; e.preventDefault(); if (e.pointerType === 'mouse') mode = 'mouse'; ptrs.set(e.pointerId, [e.clientX, e.clientY]); hands.down(e.pointerId, rayOf(e)); });
+canvas.addEventListener('pointerdown', (e) => { if (!hands.enabled) return; e.preventDefault(); if (e.pointerType === 'mouse') mode = 'mouse'; ptrs.set(e.pointerId, [e.clientX, e.clientY]); const kind = views.walls ? undefined : e.pointerType === 'mouse' ? 'mouse' : 'touch'; if (kind === 'touch') mode = 'pad'; if (lens.on) { lens.tap = [e.pointerId, e.clientX, e.clientY]; return; } hands.down(e.pointerId, rayOf(e), null, kind); });
 addEventListener('pointermove', (e) => {
   if (pending && pending.id === e.pointerId && Math.hypot(e.clientX - pending.x, e.clientY - pending.y) > 8) { const { o } = pending; pending = null; const r = rayOf(e); ptrs.set(e.pointerId, [e.clientX, e.clientY]); o.object.position.copy(r.at(.6, V(0, 0, 0))); hands.down(e.pointerId, r, o); hands.ptr.get(e.pointerId).travel = 9; ui.pocket(hands.items); }
   const l = ptrs.get(e.pointerId);
-  if (l) { const dx = e.clientX - l[0], dy = e.clientY - l[1]; ptrs.set(e.pointerId, [e.clientX, e.clientY]); const p = hands.ptr.get(e.pointerId); if (p) { p.px = e.clientX; p.py = e.clientY; p.overPocket = overPocket(e); } hands.move(e.pointerId, rayOf(e), Math.hypot(dx, dy), dx, dy); }
+  if (l) { const dx = e.clientX - l[0], dy = e.clientY - l[1]; ptrs.set(e.pointerId, [e.clientX, e.clientY]); const p = hands.ptr.get(e.pointerId); if (p) { p.px = e.clientX; p.py = e.clientY; p.overPocket = overPocket(e); } if (!p && lens.on) { if (lens.tap?.[0] === e.pointerId && Math.hypot(e.clientX - lens.tap[1], e.clientY - lens.tap[2]) > 11) lens.tap = null; if (!lens.tap) hands.onLook(dx, dy); return; } hands.move(e.pointerId, rayOf(e), Math.hypot(dx, dy), dx, dy); }
   else if (e.pointerType === 'mouse' && hands.enabled) { mode = btn() ? mode : 'mouse'; mouse = e.target === canvas ? [e.clientX, e.clientY] : null; }
 });
-const release = (e) => { if (pending?.id === e.pointerId) { const { o } = pending; pending = null; if (o.quick) o.onTap(); else if (!o.flat && o.id !== 'matches') hold(o); else ui.read(o); } if (ptrs.delete(e.pointerId)) hands.up(e.pointerId, rayOf(e)); };
+const release = (e) => { if (pending?.id === e.pointerId) { const { o } = pending; pending = null; if (o.quick) o.onTap(); else if (!o.flat && o.id !== 'matches') hold(o); else ui.read(o); } if (lens.tap?.[0] === e.pointerId) { lens.tap = null; ptrs.delete(e.pointerId); if (lens.on && hands.enabled && e.type === 'pointerup') peek(probe(rayOf(e))); return; } if (e.type === 'pointercancel') { const p = hands.ptr.get(e.pointerId); if (p) p.travel = 99; } if (ptrs.delete(e.pointerId)) hands.up(e.pointerId, rayOf(e)); };
 addEventListener('pointerup', release); addEventListener('pointercancel', release); canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-hands.onLook = (dx, dy) => { if (views.walls || focused || gliding) return; if (route) route.look = false; turning?.(); const k = 1.6 * SET.sens / Math.min(innerWidth, innerHeight * 1.2); dy *= SET.invert ? -1 : 1; look.yaw += dx * k; look.pitch = clamp(look.pitch + dy * k, -1.2, .75); };
+hands.onLook = (dx, dy) => { if (views.walls || focused || gliding) return; if (route) route.look = false; turning?.(); const k = 1.6 * SET.sens / views.zoom / Math.min(innerWidth, innerHeight * 1.2); dy *= SET.invert ? -1 : 1; look.yaw += dx * k; look.pitch = clamp(look.pitch + dy * k, -1.2, .75); };
+hands.close = () => !!focused; hands.onKeep = (o) => hold(o); onSet(() => { hands.grip = SET.grip; });
+/** 手指按住東西的時候，外面有一圈粉筆慢慢畫滿，滿了才拿起來 */
+hands.onGrip = (p, s) => { const g = $('grip'); if (s === 'wait') { const v = p.ray.at(1, V(0, 0, 0)).project(views.camera); g.style.left = (v.x + 1) / 2 * innerWidth + 'px'; g.style.top = (1 - v.y) / 2 * innerHeight + 'px'; g.style.setProperty('--t', hands.grip + 's'); g.className = ''; void g.offsetWidth; g.className = 'wait'; } else { g.className = s === 'on' ? 'done' : ''; if (s === 'on') navigator.vibrate?.(18); } };
 hands.onEmptyTap = () => focus(null); hands.onFar = (h) => { h.o.look ? h.o.look() : approach(h); };
 function approach(h) { walkTo(h.point, () => { if (!hands.enabled || focused) return; hands.items.includes(h.o) ? ((h.o.flat || h.o.quick) && h.o.onTap?.()) : h.o.tap?.({ h, ray: center() }); }); }
 
@@ -257,7 +266,7 @@ function step(dt, now) {
     if (ex || ey) { look.yaw += ex * dt * 1.1; look.pitch = clamp(look.pitch + ey * dt * .8, -1.2, .75); } p.ray.copy(views.ray(p.px, p.py));
   }
   W.near.position.copy(look.pos).y += .12; const lit = state.dark ? (state.lit ? .85 : .16) : state.lampOn ? 1 : .4; W.near.intensity += ((focused ? 1.25 * focusDist * focusDist * (focused === W.painting ? 1.7 : focused === W.chest ? 2.6 : .55) : .2) * lit - W.near.intensity) * Math.min(1, dt * 6);
-  const kick = state.kick; if (kick) { look.pos.y += kick.y; look.pitch += kick.p; look.yaw += kick.w ?? 0; } views.update(look); if (kick) { look.pos.y -= kick.y; look.pitch -= kick.p; look.yaw -= kick.w ?? 0; } if (btn()) hands.move('btn', center(), 0); hands.step(dt, views.camera, ROOM); state.step(dt);
+  const kick = state.kick; if (kick) { look.pos.y += kick.y; look.pitch += kick.p; look.yaw += kick.w ?? 0; } lensStep(dt); views.update(look); if (kick) { look.pos.y -= kick.y; look.pitch -= kick.p; look.yaw -= kick.w ?? 0; } if (btn()) hands.move('btn', center(), 0); hands.step(dt, views.camera, ROOM); state.step(dt);
   const f = (SET.calm ? .25 : 1) * (Math.sin(now * .011) * .05 + Math.sin(now * .027) * .04 + (Math.random() - .5) * .05), dip = SET.calm ? 1 : state.flash ? 1 - .8 * state.flash * (.6 + .4 * Math.sin(now * .05)) : 1, L = state.dark ? 0 : state.lampOn * lampLevel * (state.sputter && !SET.calm ? (Math.sin(now * .043) + Math.sin(now * .071) > .1 ? 1 : .12) : 1), cd = state.dark && state.lit;
   W.lampLight.intensity = cd ? 3.1 * (1 + f) * dip : 5.4 * L * dip; W.lampLight.color.set(cd ? 0xff9a48 : 0xffae5c); W.candleLight.intensity = state.lit && !cd ? 1.5 * (1 + f) : 0; if (!state.dark) W.bulb.material.color.set(L > .5 ? 0xffe2ae : 0x2a2622);
   W.fill.intensity = (state.dark ? (state.lit ? .7 : .22) : .5 + 2.6 * L) * dip; W.hemi.intensity = (state.dark ? .62 : .5 + .75 * L) * dip; scene.environmentIntensity = state.dark ? .22 : .5;
@@ -267,7 +276,7 @@ function step(dt, now) {
 }
 const pocketEl = $('pocket');
 function glow(now) {                                          // 該圈哪一樣、箭頭放哪裡
-  if (tick % 5 === 0) { if (mode === 'pad' && !views.walls) { sight(); hover = null; } else { aim = null; hover = mouse && !hands.ptr.size && hands.enabled ? probe(views.ray(...mouse)) : null; canvas.classList.toggle('over', !!hover); } }
+  if (tick % 5 === 0) { if (mode === 'pad' && !views.walls) { sight(); hover = null; } else { aim = null; hover = mouse && !hands.ptr.size && hands.enabled ? probe(views.ray(...mouse)) : null; canvas.classList.toggle('over', !!hover); } $('grab').classList.toggle('none', mode === 'pad' && !aim && !btn()); }
   const h = (aim ?? hover)?.o, t = state.target(), hint = t && state.idle > (t.wait ?? 9) * patience() && (!focused || t.near) ? t : null; const list = [];
   if (h && !h.noGlow && h.held == null && !focused) list.push(h.object); if (hint?.o && hint.o !== h?.object) list.push(hint.o); if (hint?.also?.visible && hint.also !== h?.object) list.push(hint.also);
   $('crouch').classList.toggle('pulse', hint?.icon === 'crouch' && !body.crouch);

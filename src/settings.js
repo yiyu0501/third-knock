@@ -1,5 +1,5 @@
 // 玩家的設定。改了馬上生效，存在這台裝置上。
-const KEY = 'third-knock-settings', BASE = { master: .8, sfx: 1, voice: 1, amb: .8, text: 1, shade: false, sens: 1, invert: false, bright: 1, calm: false, hint: 2 };
+const KEY = 'third-knock-settings', BASE = { master: .8, sfx: 1, voice: 1, amb: .8, text: 1, shade: false, sens: 1, invert: false, bright: 1, calm: false, hint: 2, grip: .35 };
 export const SET = { ...BASE }; try { const v = JSON.parse(localStorage.getItem(KEY)) ?? {}; for (const k of Object.keys(BASE)) if (typeof v[k] === typeof BASE[k]) SET[k] = v[k]; } catch {}
 const subs = []; export const onSet = (f) => { subs.push(f); f(); };
 export const put = (k, v) => { SET[k] = v; try { localStorage.setItem(KEY, JSON.stringify(SET)); } catch {} for (const f of subs) f(); };

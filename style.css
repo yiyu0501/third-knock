@@ -138,3 +138,16 @@ body.shade #say{width:fit-content;max-width:min(680px,92vw);background:rgba(0,0,
 .tags span{position:absolute;translate:-50% -50%;font-size:clamp(12px,3.6cqw,18px);line-height:1.35;white-space:nowrap;padding:1px 7px;background:rgba(10,12,11,.78);border-radius:3px;pointer-events:none}.tags .me{background:var(--red);color:#fff;z-index:2;translate:-50% -185%}.tags .me::after{content:"";position:absolute;left:50%;top:100%;margin-left:-6px;border:6px solid transparent;border-top-color:var(--red)}
 #menu .house .pick button{font-size:21px}
 @media (max-height:480px){.house{flex-direction:row}.house .model{width:min(82vh,60vw)}#menu .at-map h2{display:none}#menu .at-map{gap:0}#menu .house .pick{flex-direction:column}#menu .at-map .small{display:none}#doors button{font-size:16px}#ticks canvas{height:30px!important;width:auto!important}}
+
+/* 放大鏡：鏡片外面全黑，外圈是銅的 */
+#lens{position:fixed;inset:0;pointer-events:none;opacity:0;scale:1.25;transition:opacity .22s,scale .28s cubic-bezier(.2,.8,.3,1);--r:min(43vw,38vh)}#lens.on{opacity:1;scale:1}
+#lens{background:radial-gradient(circle at 50% 50%,transparent calc(var(--r) * .72),rgba(3,4,4,.3) calc(var(--r) - 2px),rgba(3,4,4,.965) var(--r))}
+#lens i{position:absolute;left:50%;top:50%;width:calc(var(--r) * 2 + 22px);aspect-ratio:1;translate:-50% -50%;border-radius:50%;border:12px solid #6d5226;border-color:#a98545 #5a4220 #3c2b13 #7d6030;box-shadow:inset 0 0 0 2px #21170a,inset 0 0 34px rgba(0,0,0,.75),0 0 0 2px #1b1309,0 10px 40px #000}
+#lens i::before{content:"";position:absolute;inset:3%;border-radius:50%;background:linear-gradient(125deg,rgba(255,244,214,.13),transparent 26%,transparent 80%,rgba(255,244,214,.05))}
+#lens i::after{content:"";position:absolute;left:50%;top:50%;width:26px;height:calc(var(--r) * .95);margin-left:-13px;transform-origin:50% 0;transform:rotate(38deg) translateY(calc(var(--r) + 10px));border-radius:5px 5px 13px 13px;background:linear-gradient(90deg,#1a0f08,#5a3219 35%,#3a1f0f 60%,#140b05);box-shadow:0 0 0 1px #0d0704}
+@media (min-aspect-ratio:1/1){#lens{--r:42vh}}
+body.walls #lens{display:none}#lookBtn.on{filter:brightness(1.35) sepia(.5);transform:scale(.92)}
+#grab{transition:opacity .15s}#grab.none{opacity:.38}
+/* 按住東西：粉筆圈畫滿就拿起來 */
+#grip{position:fixed;width:112px;height:112px;margin:-56px;pointer-events:none;opacity:0}#grip svg{display:block;width:100%;transform:rotate(-90deg)}#grip circle{fill:none;stroke:var(--chalk);stroke-width:5;stroke-linecap:round;opacity:.25}#grip .go{opacity:1;stroke-dasharray:1;stroke-dashoffset:1}
+#grip.wait{opacity:1;transition:opacity .08s .09s}#grip.wait .go{stroke-dashoffset:0;transition:stroke-dashoffset var(--t) linear}#grip.done{opacity:0;scale:1.25;transition:opacity .25s,scale .25s}#grip.done .go{stroke-dashoffset:0}

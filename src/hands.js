@@ -3,10 +3,12 @@
 import * as THREE from 'three';
 
 const ray = new THREE.Raycaster(), tmp = new THREE.Vector3();
-const HAND = .95, G = 6.5;
+const HAND = .95, G = 6.5, SLOP = { touch: 11, mouse: 7 };      // 手指會抖，動超過這麼多點才算滑
+/** 真的能拖的東西（抽屜、密碼盤）。寫 drag() {} 的只是點一下就會動，不能拖 */
+const drags = (o) => !!o.drag?.length;
 
 export class Hands {
-  constructor(world) { Object.assign(this, { reach: 2.7, back: 1.1, eye: null, world, only: null, things: [], items: [], magnets: [], ptr: new Map(), enabled: false, onLook() {}, onEmptyTap() {}, onDrop() {} }); }
+  constructor(world) { Object.assign(this, { reach: 2.7, back: 1.1, eye: null, world, only: null, things: [], items: [], magnets: [], ptr: new Map(), enabled: false, grip: .35, close: () => false, onLook() {}, onGrip() {}, onEmptyTap() {}, onDrop() {} }); }
   /** 固定物件：{ object, tap, start, drag, end, when } */
   thing(o) { this.things.push(o); return o; }
   /** 可拿起的物件：{ object, r 半高, flat 是否為紙, onTap, onLand(speed), onMove } */
@@ -26,26 +28,32 @@ export class Hands {
     return best;
   }
 
-  down(id, r, forced) {
+  /** kind：touch 手指、mouse 滑鼠，沒寫就是動捕或觸控牆。
+   *  手指滑過去永遠是轉頭；點一下是使用；按住不動 grip 秒才拿得起來。湊近看的時候不用轉頭，可以直接拖 */
+  down(id, r, forced, kind) {
     if (!this.enabled) return;
-    const h = forced ? { o: forced } : this.hit(r); if (h && h.point && h.point.distanceTo(r.origin) > this.reach) { this.ptr.set(id, { id, ray: r.clone(), t: performance.now(), travel: 0, o: null, far: h, vel: new THREE.Vector3() }); return; } const p = { id, ray: r.clone(), t: performance.now(), travel: 0, o: h?.o ?? null, h, vel: new THREE.Vector3() };
+    const h = forced ? { o: forced } : this.hit(r); if (h && h.point && h.point.distanceTo(r.origin) > this.reach) { this.ptr.set(id, { id, ray: r.clone(), t: performance.now(), travel: 0, kind, mx: 0, my: 0, o: null, far: h, vel: new THREE.Vector3() }); return; } const p = { id, ray: r.clone(), t: performance.now(), travel: 0, kind, mx: 0, my: 0, o: h?.o ?? null, h, vel: new THREE.Vector3() };
+    if (kind === 'touch' && p.o && !forced && !this.close() && (this.items.includes(p.o) || drags(p.o))) { p.wait = 0; this.onGrip(p, 'wait'); }
     this.ptr.set(id, p);
     if (forced) this.lift(p);
   }
   lift(p) { const o = p.o; if (o.held != null) return; o.held = p.id; o.where = 'world'; o.rest = false; o.object.visible = true; o.onLift?.(p); if (p.forcedPos) o.object.position.copy(p.forcedPos); }
   move(id, r, px = 0, dx = 0, dy = 0) {
     const p = this.ptr.get(id); if (!p) return;
-    p.ray.copy(r); p.travel += px;
-    if (p.travel < 7) return;
+    p.ray.copy(r); if (p.kind) { p.mx += dx; p.my += dy; p.far2 = Math.max(p.far2 ?? 0, Math.hypot(p.mx, p.my)); p.travel = Math.max(p.travel, Math.hypot(p.mx, p.my)); } else p.travel += px;
+    if (p.travel < (SLOP[p.kind] ?? 7)) return;
+    if (p.kind && p.o && p.o.held !== id && !p.on && (p.kind === 'touch' && !this.close() || !this.items.includes(p.o) && !drags(p.o))) { p.o = null; if (p.wait != null) { p.wait = null; this.onGrip(p, 'off'); } }      // 滑了就是要轉頭，不碰東西
     if (!p.o) return this.onLook(dx, dy);
     if (this.items.includes(p.o)) this.lift(p);
     else { if (!p.on) { p.on = true; p.o.start?.(p); } p.o.drag ? p.o.drag(p) : this.onLook(dx, dy); }
   }
   up(id, r) {
     const p = this.ptr.get(id); if (!p) return; this.ptr.delete(id); if (r) p.ray.copy(r);
-    const tap = p.travel < 7 && performance.now() - p.t < 600 && !(p.o && p.o.held === id);
+    if (p.wait != null) this.onGrip(p, 'off');
+    const still = p.travel < (SLOP[p.kind] ?? 7), tap = still && !p.on && performance.now() - p.t < (p.kind === 'touch' ? 900 : 600) && !(p.o && p.o.held === id);
+    if (p.o?.held === id && p.grip && p.far2 < 14 && this.onKeep) { p.o.held = null; return this.onKeep(p.o); }      // 按到拿起來就放手：留在手上，不會掉
     if (p.o?.held === id) { const o = p.o; o.held = null; o.vel.copy(p.vel).clampLength(0, 5); if (o.onRelease?.(p) || this.onDrop(o, p)) return; }
-    else if (p.far && p.travel < 7) this.onFar?.(p.far);
+    else if (p.far && still) this.onFar?.(p.far);
     else if (tap) p.o ? (p.o.onTap ?? p.o.tap)?.(p) : this.onEmptyTap();
     else p.o?.end?.(p);
   }
@@ -68,6 +76,7 @@ export class Hands {
   floorAt(p) { let y = 0; for (const s of this.world.tops) if (p.x > s.x0 && p.x < s.x1 && p.z > s.z0 && p.z < s.z1 && p.y > s.y - .06) y = Math.max(y, s.y); return y; }
 
   step(dt, camera, bounds) {
+    for (const p of this.ptr.values()) if (p.wait != null && (p.wait += dt) >= this.grip) { p.wait = null; if (!this.enabled || p.o.held != null || (p.o.when && !p.o.when())) { this.onGrip(p, 'off'); continue; } p.travel = 99; p.mx = p.my = p.far2 = 0; p.grip = true; this.onGrip(p, 'on'); if (this.items.includes(p.o)) this.lift(p); else { p.on = true; p.o.start?.(p); } }
     const q = new THREE.Quaternion();
     for (const o of this.items) {
       const b = o.object, pos = b.position;
