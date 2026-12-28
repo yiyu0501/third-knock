@@ -6,9 +6,9 @@ export function createViews({ renderer, scene, room, eye, walls }) {
   const near = .06, far = 20, dir = new THREE.Vector3();
   if (!walls) {
     const camera = new THREE.PerspectiveCamera(58, 1, near, far); camera.rotation.order = 'YXZ'; const rc = new THREE.Raycaster();
-    let fov = 58; const lens = (z) => { camera.fov = z === 1 ? fov : 2 * Math.atan(Math.tan(fov * Math.PI / 360) / z) * 180 / Math.PI; camera.updateProjectionMatrix(); };
-    return { walls, base: 0, camera, zoom: 1, setZoom(z) { this.zoom = z; lens(z); }, aspect: () => camera.aspect,
-      resize() { camera.aspect = innerWidth / innerHeight; fov = camera.aspect > 1 ? 60 : Math.min(84, 2 * Math.atan(Math.tan(27 * Math.PI / 180) / camera.aspect) * 180 / Math.PI); lens(this.zoom); renderer.setSize(innerWidth, innerHeight); },
+    let fov = 58, zoom = 1; const lens = (z) => { zoom = z; camera.fov = z === 1 ? fov : 2 * Math.atan(Math.tan(fov * Math.PI / 360) / z) * 180 / Math.PI; camera.updateProjectionMatrix(); };
+    return { walls, base: 0, camera, get zoom() { return zoom; }, setZoom: lens, aspect: () => camera.aspect,
+      resize() { camera.aspect = innerWidth / innerHeight; fov = camera.aspect > 1 ? 60 : Math.min(84, 2 * Math.atan(Math.tan(27 * Math.PI / 180) / camera.aspect) * 180 / Math.PI); lens(zoom);      /* resize 會被當成事件呼叫，不能用 this */ renderer.setSize(innerWidth, innerHeight); },
       update(l) { camera.position.copy(l.pos); camera.rotation.set(l.pitch, l.yaw, 0); camera.updateMatrixWorld(); },
       ray(x, y) { rc.setFromCamera({ x: x / innerWidth * 2 - 1, y: 1 - y / innerHeight * 2 }, camera); return rc.ray.clone(); },
       render() { renderer.render(scene, camera); this.overlay?.(camera, null); } };
