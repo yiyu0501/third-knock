@@ -1,16 +1,17 @@
-// 暫停選單：設定、操作說明、誰做的、重來、回到標題。標題畫面也用同一套。
+// 暫停選單：設定、操作手冊、房子地圖、選關卡、關於遊戲、重來、回到標題。標題畫面也用同一套。
 import { SET, put, reset } from './settings.js';
 import { enOn, setEn } from './lang.js';
 import { chalk, icon, lettering } from './chalk.js';
+import { houseMap } from './map.js';
 
 const el = (tag, cls, text) => { const o = document.createElement(tag); if (cls) o.className = cls; if (text) o.textContent = text; return o; };
 /** 會改變進度的按鈕要按兩次，第二次才真的做 */
 const twice = (b, warn, f) => { let armed = 0; const text = b.textContent; b.onclick = () => { if (armed) return f(); armed = setTimeout(() => { armed = 0; b.textContent = text; }, 4000); b.textContent = warn; }; };
 const HELP = { mouse: [['走路', 'W A S D、方向鍵，或拖左下角的搖桿'], ['轉頭', '按住滑鼠拖'], ['拿起、打開、使用', '點一下，或按 E'], ['靠近看', '按 F，或按放大鏡'], ['蹲下', '按 C，或按眼睛'], ['筆記和規則', '按 N'], ['往後退、暫停', '按 Esc'], ['接手把', '左邊走路，右邊轉頭，A 拿，X 看，B 蹲下']],
   touch: [['走路', '左下角的搖桿'], ['轉頭', '手指在畫面上滑'], ['拿起、打開、使用', '點那樣東西，或對準以後按手'], ['靠近看', '按放大鏡'], ['蹲下', '按眼睛'], ['筆記和規則', '右上角的本子'], ['往後退', '左上角的箭頭']] };
-const MADE = [['故事、設計', '作者和 AI 一起做的'], ['程式、畫面、音效', 'AI 照作者的想法寫的'], ['說話的聲音', '不是真人，是 AI 配音：Kokoro-82M、misaki（Apache License 2.0）'], ['人物的身體', '用 MakeHuman 的底子改的（CC0）'], ['3D 工具', 'three.js（MIT License）'], ['字型', 'Iansui（SIL Open Font License 1.1）']];
+const MADE = [['故事、設計', '作者和 AI 一起做的'], ['程式、畫面、音效', 'AI 照作者的想法寫的'], ['說話的聲音', '不是真人，是 AI 配音：Kokoro-82M、misaki（Apache License 2.0）'], ['人物的身體', '用 MakeHuman 的底子改的（CC0）'], ['3D 工具', 'three.js（MIT License）'], ['字型', 'Iansui、Noto Serif CJK（SIL Open Font License 1.1）']];
 
-/** hooks：{ resume, restart, title, tap, playing, level, touch, wipe } */
+/** hooks：{ me（玩家在房子的哪裡）, doors（選關卡的四扇門）, resume, restart, title, tap, playing, level, touch, wipe } */
 export function setupMenu(box, hooks) {
   let page = null; const stack = []; box.setAttribute('role', 'dialog'); box.setAttribute('aria-modal', 'true');
   const show = (name) => { page = name; box.hidden = false; const p = el('div', 'page at-' + name); PAGES[name](p); box.replaceChildren(p); (p.querySelector('[data-first]') ?? p.querySelector('button'))?.focus({ preventScroll: true }); };
@@ -25,7 +26,7 @@ export function setupMenu(box, hooks) {
   const PAGES = {
     pause(p) {
       head(p, '暫停'); const c = word('回到遊戲', close); c.dataset.first = 1; const again = word('這一關重來'); twice(again, '再按一次，這一關從頭開始', hooks.restart); const t = word('回到標題'); twice(t, '再按一次。會記住你玩到第' + '一二三四'[hooks.level() - 1] + '關', hooks.title);
-      p.append(c, word('設定', () => go('set')), word('怎麼操作', () => go('help')), again, t, el('p', 'small', '每一關開始的時候會自動記住。'));
+      p.append(c, word('設定', () => go('set')), word('房子地圖', () => go('map')), word('操作手冊', () => go('help')), again, t, el('p', 'small', '每一關開始的時候會自動記住。'));
     },
     set(p) {
       head(p, '設定'); const a = el('div', 'cols'), l = el('div'), r = el('div'); a.append(l, r); p.append(a);
@@ -34,8 +35,10 @@ export function setupMenu(box, hooks) {
       if (document.fullscreenEnabled) pick(r, '全部畫面', [['關', false], ['開', true]], () => !!document.fullscreenElement, (v) => { const q = v ? document.documentElement.requestFullscreen() : document.exitFullscreen(); q?.then?.(() => page === 'set' && show('set')).catch(() => {}); });
       p.append(word('全部變回原本', () => { hooks.tap(); reset(); setEn(false); hooks.en(); show('set'); })); foot(p);
     },
-    help(p) { head(p, '怎麼操作'); const t = el('dl'); for (const [a, b] of HELP[hooks.touch ? 'touch' : 'mouse']) t.append(el('dt', '', a), el('dd', '', b)); p.append(t, el('p', 'small', '停下來一會兒，會有東西亮起來，那就是可以碰的。')); foot(p); },
-    made(p) { head(p, '誰做的'); const t = el('dl'); for (const [a, b] of MADE) t.append(el('dt', '', a), el('dd', '', b)); const w = word('忘掉我玩過的'); twice(w, '再按一次，結局和筆記都會不見', hooks.wipe); p.append(t, w); foot(p); },
+    map(p) { head(p, '房子地圖'); p.append(houseMap({ me: hooks.me(), tap: hooks.tap }), el('p', 'small', '左右拖，可以轉。')); foot(p); },
+    levels(p) { head(p, '選關卡'); const d = el('div'); d.id = 'doors'; d.append(...hooks.doors()); p.append(d, el('p', 'small', '選一扇門，敲三下。')); foot(p); },
+    help(p) { head(p, '操作手冊'); const t = el('dl'); for (const [a, b] of HELP[hooks.touch ? 'touch' : 'mouse']) t.append(el('dt', '', a), el('dd', '', b)); p.append(t, el('p', 'small', '停下來一會兒，會有東西亮起來，那就是可以碰的。')); foot(p); },
+    made(p) { head(p, '關於遊戲'); const t = el('dl'); for (const [a, b] of MADE) t.append(el('dt', '', a), el('dd', '', b)); const w = word('忘掉我玩過的'); twice(w, '再按一次，結局和筆記都會不見', hooks.wipe); p.append(t, w); foot(p); },
   };
   box.addEventListener('keydown', (e) => { if (e.key !== 'Tab') return; const f = [...box.querySelectorAll('button,input')], a = f[0], z = f.at(-1); if (e.shiftKey && document.activeElement === a) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } });
   /** 手把在選單裡：上下換一個，左右調，A 按下 */

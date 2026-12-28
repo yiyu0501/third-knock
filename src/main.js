@@ -16,6 +16,7 @@ import { chalk, icon, ringed, lettering, loop } from './chalk.js';
 import * as audio from './audio.js';
 import { SET, onSet, patience } from './settings.js';
 import { setupMenu, menuIcon } from './menu.js';
+import { createCover } from './cover.js';
 import { ZH, enOn, setEn, secs } from './lang.js';
 import { RULES, CLUES, broken, clues, card, drawCard, strip, badge, clueRow, upTo } from './rules.js';
 import { addHole } from './haunt.js';
@@ -169,10 +170,21 @@ let knocks = 0, level = 1; const saved = (n) => { try { return JSON.parse(localS
 /** 每一關一扇門，門板上用正字記號標第幾關。還沒玩到的那扇比較淡，但也敲得開 */
 const doorArt = (n, s = 1, dim) => { const c = chalk(190 * s, 250 * s, (x) => { x.scale(s, s); x.lineWidth /= s; if (dim) x.globalAlpha *= .42; x.stroke(new Path2D('M42 236V18h106v218M62 40h66v66H62zM62 128h66v84H62zM133 122h1.500M24 237h142')); for (let i = 0; i < n; i++) { x.beginPath(); x.moveTo(95 + (i - (n - 1) / 2) * (n > 3 ? 13 : 17) + 2, 56); x.lineTo(95 + (i - (n - 1) / 2) * (n > 3 ? 13 : 17) - 2, 90); x.stroke(); } }, { line: 4 }); return c; };
 const ticks = (n) => chalk(150, 46, (x) => { for (let i = 0; i < 3; i++) { x.save(); if (i >= n) { x.globalAlpha *= .22; } x.beginPath(); x.moveTo(38 + i * 36, 6); x.lineTo(33 + i * 36, 40); x.stroke(); x.restore(); } }, { line: 5 });
-const doors = [1, 2, 3, 4].map((n) => $(n === 1 ? 'start' : 'start' + n));
-async function titleScreen() { try { await Promise.race([document.fonts.load('80px Iansui', '第三聲'), new Promise((r) => setTimeout(r, 2500))]); } catch {} const s = Math.min(150, innerWidth * .24, innerHeight * .26), k = Math.min(1, innerWidth / (innerHeight < 480 ? 1500 : 860), innerHeight / 560); $('logo').replaceChildren(lettering('第三聲', s)); doors.forEach((d, i) => d.replaceChildren(doorArt(i + 1, k, i > 0 && !saved(i)))); $('ticks').replaceChildren(ticks(0)); $('endLogo').replaceChildren(lettering('第三聲', s)); $('again').append(ringed('again', 92)); }
+/** 開頭畫面的按鈕，都用粉筆寫。n：敲了幾下 */
+const goArt = (n) => chalk(262, 66, (x) => { x.save(); x.globalAlpha *= .72; x.stroke(new Path2D('M9 11C80 6 190 10 252 7M253 5C250 23 255 43 251 59M254 57C180 61 70 56 7 60M10 63C13 43 7 25 11 6')); x.restore(); x.font = '29px Iansui'; x.textBaseline = 'middle'; x.fillText('敲三下門', 30, 35); for (let i = 0; i < 3; i++) { x.save(); x.globalAlpha *= i < n ? 1 : .32; x.lineWidth *= i < n ? 1.7 : 1.2; x.beginPath(); x.moveTo(190 + i * 17, 20); x.lineTo(185 + i * 17, 48); x.stroke(); x.restore(); } }, { line: 2.4, grit: .7, scale: 3 });
+const wordArt = (t) => { const w = t.length * 19 + 8; return chalk(w, 46, (x) => { x.font = '19px Iansui'; x.textBaseline = 'middle'; x.fillText(t, 4, 21); x.globalAlpha *= .4; x.beginPath(); x.moveTo(4, 36); x.quadraticCurveTo(w / 2, 34, w - 4, 36); x.stroke(); }, { line: 1.3, grit: .35, rough: .3, scale: 3 }); };
+const cover = createCover($('title'), { calm: () => SET.calm || matchMedia('(prefers-reduced-motion:reduce)').matches, still: Q.has('still') });
+async function titleScreen() { const draw = () => { $('start').replaceChildren(goArt(knocks)); for (const [b, t] of [['toLevels', '選關卡'], ['toHelp', '操作手冊'], ['toSet', '設定'], ['toMade', '關於遊戲']]) $(b).replaceChildren(wordArt(t)); }; draw(); try { await Promise.race([document.fonts.load('29px Iansui', '敲三下門'), new Promise((r) => setTimeout(r, 2500))]); } catch {} draw(); $('endLogo').replaceChildren(lettering('第三聲', Math.min(150, innerWidth * .24, innerHeight * .26))); $('again').append(ringed('again', 92)); document.body.dataset.title = 'ready'; }
 titleScreen();
-doors.forEach((d, i) => { const n = i + 1; d.onclick = () => { if (knocks >= 3) return; audio.start(); if (level !== n) knocks = 0; level = n; knocks++; audio.sfx.tap(); audio.sfx.steps(1, .5); $('ticks').replaceChildren(ticks(knocks)); d.classList.remove('hit'); void d.offsetWidth; d.classList.add('hit'); doors.forEach((o) => o.classList.toggle('other', o !== d)); if (knocks === 3) setTimeout(() => level > 1 ? enter(level, false) : begin(false), 700); }; });
+/** 敲第 n 關的門。敲一下燈就暗一下，第三下全暗，然後進去 */
+function knock(n, d) {
+  if (knocks >= 3) return; audio.start(); if (level !== n) knocks = 0; level = n; knocks++; audio.sfx.tap(); audio.sfx.steps(1, .5); cover.knock(); d.classList.remove('hit'); void d.offsetWidth; d.classList.add('hit');
+  $('start').replaceChildren(goArt(n === 1 ? knocks : 0)); $('ticks')?.replaceChildren(ticks(knocks)); for (const o of document.querySelectorAll('#doors button')) o.classList.toggle('other', o !== d && d !== $('start'));
+  if (knocks === 3) { cover.out(); setTimeout(() => { menu.close(); level > 1 ? enter(level, false) : begin(false); }, 700); }
+}
+$('start').onclick = () => knock(1, $('start'));
+/** 選關卡那一頁的四扇門 */
+const levelDoors = () => { if (knocks < 3) { knocks = 0; $('start').replaceChildren(goArt(0)); } const k = Math.min(1, innerWidth / (innerWidth > innerHeight ? 900 : 480), innerHeight / (innerWidth > innerHeight ? 560 : 860)), t = document.createElement('div'); t.id = 'ticks'; t.append(ticks(0)); return [...[1, 2, 3, 4].map((n) => { const b = document.createElement('button'), s = document.createElement('span'); b.id = 'door' + n; b.setAttribute('aria-label', `敲三下門，開始第${'一二三四'[n - 1]}關`); s.textContent = `第${'一二三四'[n - 1]}關`; b.append(doorArt(n, k, n > 1 && !saved(n - 1)), s); b.onclick = () => knock(n, b); return b; }), t]; };
 const play = (fast) => { $('cover').classList.add('clear'); $('hud').hidden = false; document.body.classList.add('playing'); hands.enabled = true; state.start(fast); };
 function begin(fast) {
   remember(1); upTo(1); drawCard(); W.card.material.map.needsUpdate = true; found.length = 0;
@@ -188,12 +200,12 @@ $('again').onclick = () => location.reload();
 const playing = () => document.body.classList.contains('playing') && !$('hud').hidden; let paused = false;
 const remember = (n) => { try { localStorage.setItem('third-knock-at', n); } catch {} }, lastAt = () => { try { return clamp(+localStorage.getItem('third-knock-at') || 1, 1, 4); } catch { return 1; } };
 const leave = (n) => { audio.forget(); try { n ? sessionStorage.setItem('third-knock-go', n) : sessionStorage.removeItem('third-knock-go'); } catch {} if (!Q.has('level') && !Q.has('skip')) return location.reload(); Q.delete('level'); Q.delete('skip'); location.search = Q; };
-const menu = setupMenu($('menu'), { touch: mobile, level: () => level, tap: () => { audio.start(); audio.hush(false); audio.sfx.tap(); }, en: showEn, sample: (k) => { if (['master', 'sfx'].includes(k)) audio.sfx.knock(); if (k === 'voice') audio.voice('man', 'You came.'); },
+const menu = setupMenu($('menu'), { touch: mobile, doors: levelDoors, me: () => playing() ? [body.pos.x, place.floor, body.pos.z] : null, level: () => level, tap: () => { audio.start(); audio.hush(false); audio.sfx.tap(); }, en: showEn, sample: (k) => { if (['master', 'sfx'].includes(k)) audio.sfx.knock(); if (k === 'voice') audio.voice('man', 'You came.'); },
   closed() { paused = false; audio.hush(false); keys.clear(); center0(); prev = performance.now(); }, restart: () => leave(level), title: () => leave(0), wipe() { for (const k of ['1', '2', '3', '4', 'ends', 'clues', 'rules', 'at']) try { localStorage.removeItem('third-knock-' + k); } catch {} leave(0); } });
 const pause = () => { if (paused || !playing()) return; paused = true; keys.clear(); center0(); audio.hush(true); menu.open('pause'); };
-$('menuBtn').append(menuIcon()); $('menuBtn').onclick = pause; for (const [b, p] of [['toSet', 'set'], ['toHelp', 'help'], ['toMade', 'made']]) $(b).onclick = () => menu.open(p);
+$('menuBtn').append(menuIcon()); $('menuBtn').onclick = pause; for (const [b, p] of [['toSet', 'set'], ['toHelp', 'help'], ['toMade', 'made'], ['toMap', 'map'], ['toLevels', 'levels']]) $(b).onclick = () => { audio.start(); menu.open(p); };
 addEventListener('visibilitychange', () => { if (!document.hidden) return paused || audio.hush(false); if (playing() && hands.enabled) pause(); audio.hush(true); });
-{ let go = 0; try { go = +sessionStorage.getItem('third-knock-go') || 0; sessionStorage.removeItem('third-knock-go'); } catch {} const n = clamp(go || lastAt(), 1, 4), b = $('resume'); if (go || n > 1) { b.hidden = false; b.textContent = (go ? '點一下，重新開始第' : '從第') + '一二三四'[n - 1] + (go ? '關' : '關開始'); b.onclick = () => { if (knocks >= 3) return; knocks = 3; level = n; audio.start(); audio.sfx.knock(); n > 1 ? enter(n, false) : begin(false); }; } }
+{ let go = 0; try { go = +sessionStorage.getItem('third-knock-go') || 0; sessionStorage.removeItem('third-knock-go'); } catch {} const n = clamp(go || lastAt(), 1, 4), b = $('resume'); if (go || n > 1) { b.hidden = false; b.textContent = (go ? '點一下，重新開始第' : '從第') + '一二三四'[n - 1] + (go ? '關' : '關開始'); b.onclick = () => { if (knocks >= 3) return; knocks = 3; level = n; audio.start(); audio.sfx.knock(); cover.out(); setTimeout(() => n > 1 ? enter(n, false) : begin(false), 600); }; } }
 /** 手把：標準配置。左邊走、右邊看，A 拿、X 看、B 蹲下、Y 筆記、Start 暫停 */
 const pad = { was: [], tick(dt) {
   const g = [...(navigator.getGamepads?.() ?? [])].find((v) => v?.connected && v.buttons.length > 9); if (!g) return; const dz = (v) => Math.abs(v) < .18 ? 0 : (v - Math.sign(v) * .18) / .82, hit = (i) => g.buttons[i]?.pressed && !this.was[i];
@@ -265,7 +277,8 @@ function glow(now) {                                          // 該圈哪一樣
 }
 const lampAt = V(0, 0, 0); let glowing = []; views.overlay = (cam, rect) => outline.draw(glowing, scene, cam, clock, rect);
 function frame() {
-  const now = performance.now(), raw = (now - prev) / 1000, dt = Math.min(.05, raw); prev = now; tick++; pad.tick(dt); step(dt, now); glowing = hands.enabled ? glow(now) : (guide.hidden = true, []);
+  const now = performance.now(), raw = (now - prev) / 1000, dt = Math.min(.05, raw); prev = now; tick++; if (!$('title').hidden && tick > 30 && tick % 30 && !Q.has('still')) return pad.tick(dt);      // 標題蓋著的時候，後面的 3D 不用一直畫
+  pad.tick(dt); step(dt, now); glowing = hands.enabled ? glow(now) : (guide.hidden = true, []);
   // 影子很貴：火光沒移動就不重算，手機最多隔兩格算一次
   W.lampLight.getWorldPosition(tmp); const shift = tmp.distanceToSquared(lampAt) > 2e-5; if ((tweens.length || hands.ptr.size || state.moving || shift || tick % 10 === 0) && (!mobile || tick % 3 === 0) || tick < 6) { renderer.shadowMap.needsUpdate = true; lampAt.copy(tmp); } views.render();
   frames++; slow += raw; if (frames === 90) { const a = slow / frames; if (a > .03 && ratio > .8) { ratio = Math.max(.8, ratio * .8); renderer.setPixelRatio(ratio); views.resize(); } frames = 0; slow = 0; }   // 跑不動就自動降解析度

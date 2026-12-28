@@ -8,8 +8,15 @@
 <meta property="og:title" content="第三聲">
 <meta property="og:description" content="3D 密室逃脫遊戲。電話裡的人請你把書房收回原樣。">
 <meta property="og:type" content="website">
+<meta property="og:url" content="https://yiyu0501.github.io/third-knock/">
+<meta property="og:image" content="https://yiyu0501.github.io/third-knock/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="style.css">
+<link rel="preload" as="image" href="vendor/cover/p.webp" media="(max-aspect-ratio:9/10)">
+<link rel="preload" as="image" href="vendor/cover/l.webp" media="(min-aspect-ratio:9/10)">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
 </head>
 <body>
@@ -40,7 +47,10 @@
 <div id="notes" class="sheet" hidden><div class="inner"><div id="noteList"></div><div id="clueList"></div><div class="row"><button data-close aria-label="關上"></button></div></div></div>
 
 <div id="cover">
-  <div id="title"><h1 id="logo" aria-label="第三聲"></h1><div id="doors"><button id="start" aria-label="敲三下門，開始第一關"></button><button id="start2" aria-label="敲三下門，開始第二關"></button><button id="start3" aria-label="敲三下門，開始第三關"></button><button id="start4" aria-label="敲三下門，開始第四關"></button></div><div id="ticks"></div><button id="seen" class="word" hidden>看過的結局</button><button id="resume" class="word" hidden></button><div id="more"><button id="toSet" class="word">設定</button><button id="toHelp" class="word">怎麼操作</button><button id="toMade" class="word">誰做的</button></div><p id="note">有黑暗的場景和可怕的聲音，沒有突然跳出來嚇人的東西。建議戴耳機。</p></div>
+  <div id="title"><canvas class="bg" aria-hidden="true"></canvas><div class="dim"></div>
+    <h1 id="logo" aria-label="第三聲"><picture><source media="(max-aspect-ratio:9/10)" srcset="vendor/cover/t2d.webp"><img src="vendor/cover/t3d.webp" alt=""></picture><picture class="lit"><source media="(max-aspect-ratio:9/10)" srcset="vendor/cover/t2.webp"><img src="vendor/cover/t3.webp" alt=""></picture></h1>
+    <button id="toMap" aria-label="房子地圖"><img src="vendor/map/0-23.webp" alt=""><span>房子地圖</span></button>
+    <div id="panel"><button id="resume" class="word" hidden></button><button id="start" aria-label="敲三下門，開始第一關"></button><div id="more"><button id="toLevels" aria-label="選關卡"></button><button id="toHelp" aria-label="操作手冊"></button><button id="toSet" aria-label="設定"></button><button id="toMade" aria-label="關於遊戲"></button></div><button id="seen" class="word" hidden>看過的結局</button><p id="note">有黑暗的場景和可怕的聲音，沒有突然跳出來嚇人的東西。建議戴耳機。</p></div></div>
   <div id="end" hidden><div id="pick"><div id="choices"></div><div id="pouch"></div></div><div id="credits" hidden><div id="ending"></div><h1 id="endLogo" aria-label="第三聲"></h1><button id="again" aria-label="再玩一次"></button></div></div>
 </div>
 <div id="menu" class="sheet" hidden></div>
